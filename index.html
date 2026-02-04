@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Oriental Business - Admin System</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
+
+    <style>
+        :root {
+            --primary: #1e293b; /* Azul Ejecutivo */
+            --accent: #3b82f6;
+            --success: #10b981;
+            --bg: #f8fafc;
+            --text: #334155;
+        }
+
+        body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); margin: 0; }
+        
+        /* LOGIN & REGISTRO */
+        #auth-container { 
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
+            background: var(--primary); z-index: 1000; display: flex; align-items: center; justify-content: center;
+        }
+        .auth-box { background: white; padding: 40px; border-radius: 15px; width: 90%; max-width: 400px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
+        
+        /* DASHBOARD PRINCIPAL */
+        #app-content { display: none; }
+        .sidebar { background: var(--primary); color: white; padding: 20px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 99; }
+        
+        .nav-tabs { display: flex; background: white; padding: 10px; gap: 10px; border-bottom: 1px solid #e2e8f0; }
+        .tab-btn { padding: 10px 20px; border: none; background: none; font-weight: 600; cursor: pointer; color: #64748b; border-radius: 8px; }
+        .tab-btn.active { background: var(--accent); color: white; }
+
+        .container { max-width: 1000px; margin: 20px auto; padding: 0 15px; }
+        .card { background: white; padding: 25px; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 20px; }
+
+        /* INPUTS */
+        .input-group { margin-bottom: 15px; }
+        label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 5px; color: #475569; }
+        input, select, textarea { width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; font-size: 1rem; }
+        
+        /* LOGO PREVIEW */
+        #logo-preview { height: 60px; max-width: 200px; object-fit: contain; margin-bottom: 15px; border: 1px dashed #cbd5e1; padding: 5px; }
+
+        /* TABLAS */
+        .items-table { width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 0.9rem; }
+        .items-table th { text-align: left; background: #f1f5f9; padding: 12px; }
+        .items-table td { padding: 8px; border-bottom: 1px solid #f1f5f9; }
+
+        /* BOTONES */
+        .btn { padding: 12px 25px; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; transition: 0.2s; }
+        .btn-primary { background: var(--accent); color: white; width: 100%; }
+        .btn-add { background: #f1f5f9; color: var(--primary); width: auto; }
+        
+        /* RESULTADOS BÚSQUEDA */
+        .res-row { display: grid; grid-template-columns: 1fr 2fr 1fr 1fr; padding: 15px; border-bottom: 1px solid #e2e8f0; align-items: center; font-size: 0.85rem; }
+        .res-row:hover { background: #f8fafc; }
+
+        /* ESTILO FACTURA PDF (OCULTO) */
+        #pdf-template { width: 210mm; padding: 20mm; background: white; color: black; display: none; position: absolute; left: -5000px; }
+    </style>
+</head>
+<body>
+
+    <div id="auth-container">
+        <div class="auth-box" id="login-form">
+            <h2 style="margin-top:0; color:var(--primary)">Oriental Admin</h2>
+            <div id="auth-toggle-msg">Inicia sesión para facturar</div>
+            <br>
+            <div class="input-group">
+                <label>Correo Electrónico</label>
+                <input type="email" id="auth-email" placeholder="admin@empresa.com">
+            </div>
+            <div class="input-group">
+                <label>Contraseña</label>
+                <input type="password" id="auth-pass" placeholder="••••••••">
+            </div>
+            
+            <div id="register-extra" style="display:none;">
+                <div class="input-group">
+                    <label>Nombre Completo</label>
+                    <input type="text" id="reg-name" placeholder="Ej: Carlos Sosa">
+                </div>
+                <div class="input-group">
+                    <label>Cargo / Posición</label>
+                    <input type="text" id="reg-rank" placeholder="Ej: Gerente de Ventas">
+                </div>
+            </div>
+
+            <button class="btn btn-primary" id="btn-auth-main" onclick="handleAuth()">Entrar al Sistema</button>
+            <p style="text-align:center; font-size:0.8rem; cursor:pointer; color:var(--accent)" onclick="toggleAuthMode()">¿No tienes cuenta? Regístrate</p>
+        </div>
+    </div>
+
+    <div id="app-content">
+        <div class="sidebar">
+            <div><strong>ORIENTAL BUSINESS</strong> | <span id="user-display">Cargando...</span></div>
+            <button onclick="logout()" style="background:none; border:1px solid white; color:white; padding:5px 10px; border-radius:5px; cursor:pointer;">Salir</button>
+        </div>
+
+        <div class="nav-tabs">
+            <button class="tab-btn active" onclick="switchTab('tab-new', this)">➕ Nueva Factura</button>
+            <button class="tab-btn" onclick="switchTab('tab-search', this)">🔍 Buscar e Historial</button>
+        </div>
+
+        <div class="container">
+            <div id="tab-new" class="tab-content">
+                <div class="card">
+                    <label>Logotipo de la Empresa</label>
+                    <img id="logo-preview" src="https://via.placeholder.com/200x60?text=Subir+Logo" onclick="document.getElementById('logo-file').click()">
+                    <input type="file" id="logo-file" style="display:none" onchange="previewLogo(this)">
+                    
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:15px;">
+                        <div class="input-group">
+                            <label>Tipo de Documento</label>
+                            <select id="docType">
+                                <option value="Factura">Factura de Venta</option>
+                                <option value="Nota de Entrega">Nota de Entrega</option>
+                                <option value="Presupuesto">Presupuesto / Cotización</option>
+                                <option value="Servicio">Nota de Servicio</option>
+                            </select>
+                        </div>
+                        <div class="input-group">
+                            <label>Fecha</label>
+                            <input type="date" id="docDate">
+                        </div>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns: 2fr 1fr; gap:15px;">
+                        <div class="input-group">
+                            <label>Cliente</label>
+                            <input type="text" id="clientName" placeholder="Nombre o Razón Social">
+                        </div>
+                        <div class="input-group">
+                            <label>Cédula / RIF</label>
+                            <input type="text" id="clientId" placeholder="V-00.000.000">
+                        </div>
+                    </div>
+                    
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:15px;">
+                        <div class="input-group">
+                            <label>Teléfono</label>
+                            <input type="text" id="clientPhone" placeholder="04xx-0000000">
+                        </div>
+                        <div class="input-group">
+                            <label>Lugar/Sede</label>
+                            <input type="text" id="location" placeholder="Ej: Sucursal Centro">
+                        </div>
+                    </div>
+
+                    <table class="items-table">
+                        <thead>
+                            <tr>
+                                <th>Descripción del Producto/Servicio</th>
+                                <th style="width:70px">Cant</th>
+                                <th style="width:100px">Precio $</th>
+                                <th style="width:100px">Subtotal</th>
+                            </tr>
+                        </thead>
+                        <tbody id="itemsBody">
+                            <tr>
+                                <td><input type="text" class="item-desc"></td>
+                                <td><input type="number" class="item-qty" value="1" oninput="calcTotal()"></td>
+                                <td><input type="number" class="item-price" value="0" oninput="calcTotal()"></td>
+                                <td class="row-total">0.00</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <button class="btn btn-add" onclick="addRow()">+ Fila</button>
+
+                    <div style="text-align:right; margin-top:20px;">
+                        <div style="font-size:1.2rem; font-weight:700">TOTAL: $<span id="grandTotal">0.00</span></div>
+                        <br>
+                        <button class="btn btn-primary" onclick="saveAndDownload()">GUARDAR Y DESCARGAR PDF</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-search" class="tab-content" style="display:none">
+                <div class="card">
+                    <div style="display:flex; gap:10px; margin-bottom:20px;">
+                        <input type="text" id="searchInput" placeholder="Buscar por #, Nombre o Fecha..." onkeyup="liveSearch()">
+                    </div>
+                    
+                    <div id="resultsHeader" class="res-row" style="font-weight:bold; background:#f1f5f9; border-radius:8px;">
+                        <div>Número</div>
+                        <div>Cliente</div>
+                        <div>Total</div>
+                        <div>Acción</div>
+                    </div>
+                    <div id="resultsList">
+                        </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="pdf-template">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <img id="pdf-logo" src="" style="height:80px;">
+            <div style="text-align:right">
+                <h1 id="p-type" style="margin:0; color:#1e293b;">FACTURA</h1>
+                <h2 style="margin:0; color:#3b82f6;">N° <span id="p-num"></span></h2>
+            </div>
+        </div>
+        <br>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:50px; font-size:12px;">
+            <div>
+                <p><strong>CLIENTE:</strong> <span id="p-client"></span></p>
+                <p><strong>CÉDULA/RIF:</strong> <span id="p-cid"></span></p>
+                <p><strong>TELÉFONO:</strong> <span id="p-ctel"></span></p>
+            </div>
+            <div style="text-align:right">
+                <p><strong>FECHA:</strong> <span id="p-date"></span></p>
+                <p><strong>LUGAR:</strong> <span id="p-loc"></span></p>
+                <p><strong>EMITIDO POR:</strong> <span id="p-staff"></span></p>
+            </div>
+        </div>
+        <table style="width:100%; margin-top:30px; border-collapse: collapse;">
+            <thead>
+                <tr style="background:#1e293b; color:white;">
+                    <th style="padding:10px; text-align:left;">DESCRIPCIÓN</th>
+                    <th style="padding:10px;">CANT</th>
+                    <th style="padding:10px;">PRECIO</th>
+                    <th style="padding:10px;">TOTAL</th>
+                </tr>
+            </thead>
+            <tbody id="p-body"></tbody>
+        </table>
+        <div style="text-align:right; margin-top:40px;">
+            <h1 style="border-top:2px solid #1e293b; display:inline-block; padding-top:10px;">TOTAL: $<span id="p-total"></span></h1>
+        </div>
+    </div>
+
+<script>
+    // --- FIREBASE CONFIG ---
+    const firebaseConfig = {
+        apiKey: "AIzaSyDEIj1a1HNaeXDF9bNc_OSSPZ7A5p5xh3k",
+        authDomain: "sistema-de-facturacion-2e17c.firebaseapp.com",
+        projectId: "sistema-de-facturacion-2e17c",
+        storageBucket: "sistema-de-facturacion-2e17c.firebasestorage.app",
+        messagingSenderId: "826450708936",
+        appId: "1:826450708936:web:644f3a56565a6d5204d8fd"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+    const auth = firebase.auth();
+
+    let userData = null;
+    let isRegistering = false;
+    let logoBase64 = "";
+
+    // --- AUTENTICACIÓN ---
+    function toggleAuthMode() {
+        isRegistering = !isRegistering;
+        document.getElementById('register-extra').style.display = isRegistering ? 'block' : 'none';
+        document.getElementById('btn-auth-main').innerText = isRegistering ? 'Crear Cuenta' : 'Entrar al Sistema';
+        document.getElementById('auth-toggle-msg').innerText = isRegistering ? 'Regístrate para empezar' : 'Inicia sesión para facturar';
+    }
+
+    async function handleAuth() {
+        const email = document.getElementById('auth-email').value;
+        const pass = document.getElementById('auth-pass').value;
+
+        try {
+            if(isRegistering) {
+                const name = document.getElementById('reg-name').value;
+                const rank = document.getElementById('reg-rank').value;
+                const res = await auth.createUserWithEmailAndPassword(email, pass);
+                await db.collection('users').doc(res.user.uid).set({ name, rank, email });
+                alert("Cuenta creada con éxito");
+            } else {
+                await auth.signInWithEmailAndPassword(email, pass);
+            }
+        } catch(e) { alert("Error: " + e.message); }
+    }
+
+    auth.onAuthStateChanged(user => {
+        if(user) {
+            db.collection('users').doc(user.uid).get().then(doc => {
+                userData = doc.data();
+                document.getElementById('user-display').innerText = `${userData.name} (${userData.rank})`;
+                document.getElementById('auth-container').style.display = 'none';
+                document.getElementById('app-content').style.display = 'block';
+                document.getElementById('docDate').valueAsDate = new Date();
+                loadHistory();
+            });
+        } else {
+            document.getElementById('auth-container').style.display = 'flex';
+            document.getElementById('app-content').style.display = 'none';
+        }
+    });
+
+    function logout() { auth.signOut(); }
+
+    // --- LÓGICA DE FACTURACIÓN ---
+    function switchTab(tabId, btn) {
+        document.querySelectorAll('.tab-content').forEach(t => t.style.display = 'none');
+        document.getElementById(tabId).style.display = 'block';
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+    }
+
+    function previewLogo(input) {
+        if (input.files && input.files[0]) {
+            const reader = new FileReader();
+            reader.onload = e => {
+                logoBase64 = e.target.result;
+                document.getElementById('logo-preview').src = logoBase64;
+            };
+            reader.readAsDataURL(input.files[0]);
+        }
+    }
+
+    function addRow() {
+        const row = `<tr>
+            <td><input type="text" class="item-desc"></td>
+            <td><input type="number" class="item-qty" value="1" oninput="calcTotal()"></td>
+            <td><input type="number" class="item-price" value="0" oninput="calcTotal()"></td>
+            <td class="row-total">0.00</td>
+        </tr>`;
+        document.getElementById('itemsBody').insertAdjacentHTML('beforeend', row);
+    }
+
+    function calcTotal() {
+        let grand = 0;
+        document.querySelectorAll('#itemsBody tr').forEach(row => {
+            const q = row.querySelector('.item-qty').value;
+            const p = row.querySelector('.item-price').value;
+            const t = q * p;
+            row.querySelector('.row-total').innerText = t.toFixed(2);
+            grand += t;
+        });
+        document.getElementById('grandTotal').innerText = grand.toFixed(2);
+    }
+
+    async function saveAndDownload() {
+        const numRef = db.collection('settings').doc('invoice_counter');
+        const snap = await numRef.get();
+        let num = 1;
+        if(snap.exists) num = snap.data().last + 1;
+
+        const docData = {
+            num: num.toString().padStart(5, '0'),
+            type: document.getElementById('docType').value,
+            date: document.getElementById('docDate').value,
+            client: document.getElementById('clientName').value,
+            cid: document.getElementById('clientId').value,
+            phone: document.getElementById('clientPhone').value,
+            loc: document.getElementById('location').value,
+            total: document.getElementById('grandTotal').innerText,
+            staff: userData.name,
+            logo: logoBase64,
+            items: Array.from(document.querySelectorAll('#itemsBody tr')).map(r => ({
+                desc: r.querySelector('.item-desc').value,
+                qty: r.querySelector('.item-qty').value,
+                price: r.querySelector('.item-price').value,
+                sub: r.querySelector('.row-total').innerText
+            }))
+        };
+
+        await db.collection('invoices').add(docData);
+        await numRef.set({ last: num });
+        
+        generatePDF(docData);
+        alert("Guardado e Historial actualizado.");
+        loadHistory();
+    }
+
+    function generatePDF(data) {
+        document.getElementById('p-type').innerText = data.type.toUpperCase();
+        document.getElementById('p-num').innerText = data.num;
+        document.getElementById('p-client').innerText = data.client;
+        document.getElementById('p-cid').innerText = data.cid;
+        document.getElementById('p-ctel').innerText = data.phone;
+        document.getElementById('p-date').innerText = data.date;
+        document.getElementById('p-loc').innerText = data.loc;
+        document.getElementById('p-staff').innerText = data.staff;
+        document.getElementById('p-total').innerText = data.total;
+        document.getElementById('pdf-logo').src = data.logo || "";
+
+        let html = "";
+        data.items.forEach(i => {
+            html += `<tr>
+                <td style="padding:8px; border-bottom:1px solid #eee">${i.desc}</td>
+                <td style="text-align:center">${i.qty}</td>
+                <td style="text-align:center">$${i.price}</td>
+                <td style="text-align:right">$${i.sub}</td>
+            </tr>`;
+        });
+        document.getElementById('p-body').innerHTML = html;
+
+        const temp = document.getElementById('pdf-template');
+        temp.style.display = 'block';
+
+        html2canvas(temp, { scale: 2 }).then(canvas => {
+            const img = canvas.toDataURL('image/png');
+            const pdf = new jspdf.jsPDF('p', 'mm', 'a4');
+            pdf.addImage(img, 'PNG', 0, 0, 210, 297);
+            pdf.save(`${data.type}_${data.num}.pdf`);
+            temp.style.display = 'none';
+        });
+    }
+
+    // --- BÚSQUEDA E HISTORIAL ---
+    let fullHistory = [];
+    async function loadHistory() {
+        const snap = await db.collection('invoices').orderBy('num', 'desc').get();
+        fullHistory = snap.docs.map(d => d.data());
+        renderResults(fullHistory);
+    }
+
+    function renderResults(list) {
+        const container = document.getElementById('resultsList');
+        container.innerHTML = "";
+        list.forEach(doc => {
+            container.innerHTML += `
+            <div class="res-row">
+                <div>#${doc.num}</div>
+                <div><strong>${doc.client}</strong><br><small>${doc.date}</small></div>
+                <div style="color:var(--success); font-weight:bold;">$${doc.total}</div>
+                <div><button class="btn btn-add" style="padding:5px 10px; font-size:0.7rem;" onclick='generatePDF(${JSON.stringify(doc)})'>📥 PDF</button></div>
+            </div>`;
+        });
+    }
+
+    function liveSearch() {
+        const val = document.getElementById('searchInput').value.toLowerCase();
+        const filtered = fullHistory.filter(h => 
+            h.num.includes(val) || 
+            h.client.toLowerCase().includes(val) || 
+            h.date.includes(val)
+        );
+        renderResults(filtered);
+    }
+
+</script>
+</body>
+</html>
